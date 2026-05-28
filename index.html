@@ -420,7 +420,10 @@ tr:hover td{background:#f8fafc}
 
   <!-- Results -->
   <div class="card" id="result-card" style="display: block;">
-    <div class="card-head"><span class="card-title">ผลการคำนวณ</span></div>
+    <div class="card-head" style="justify-content:space-between">
+      <span class="card-title">ผลการคำนวณ</span>
+      <button class="btn btn-primary btn-sm" onclick="openPrintModal()" style="display:flex;align-items:center;gap:5px;font-size:12px">🖨️ พิมพ์ใบสั่ง</button>
+    </div>
     <div class="card-body">
 
       <!-- SUMMARY BOX -->
@@ -2914,7 +2917,305 @@ function showToast(msg){
 loadGroups();
 loadProducts();
 buildDropdowns();
+
+// ============ PRINT / PDF ============
+function openPrintModal(){
+  if(!cur){ showToast('❌ กรุณาเลือกผลิตภัณฑ์ก่อน'); return; }
+  // Set today's date as default
+  const today = new Date().toISOString().split('T')[0];
+  document.getElementById('pm-date').value = today;
+  document.getElementById('print-modal').classList.add('on');
+}
+function closePrintModal(){
+  document.getElementById('print-modal').classList.remove('on');
+}
+
+function doPrint(){
+  const patName  = document.getElementById('pm-name').value.trim();
+  const patHN    = document.getElementById('pm-hn').value.trim();
+  const patWard  = document.getElementById('pm-ward').value.trim();
+  const docName  = document.getElementById('pm-doctor').value.trim();
+  const printDate= document.getElementById('pm-date').value;
+  const extraNote= document.getElementById('pm-note').value.trim();
+
+  const p = getP(cur); if(!p) return;
+
+  // Gather current calc values from DOM (already rendered)
+  const userConc = parseFloat(document.getElementById('conc').value)||1.0;
+  let meals, mlPerMeal, mlPerDay, reqK, reqP;
+  if(calcMode==='vol'){
+    mlPerMeal = +document.getElementById('req-vol').value||250;
+    meals     = +document.getElementById('req-meals2').value||4;
+    reqP      = +document.getElementById('req-prot2').value||0;
+    mlPerDay  = mlPerMeal * meals;
+    reqK      = mlPerDay * userConc;
+  } else {
+    reqK      = +document.getElementById('req-kcal').value||1500;
+    reqP      = +document.getElementById('req-prot').value||0;
+    meals     = +document.getElementById('req-meals').value||4;
+    mlPerDay  = reqK / userConc;
+    mlPerMeal = mlPerDay / meals;
+  }
+
+  const isPwd = p.t === 'pwd';
+  let gPerMeal=0, waterPerMeal=0, scPerMeal=0, scR=0, gR=0, waterR=0;
+  if(isPwd){
+    const kcalPerG = p.kcal / p.g;
+    gPerMeal       = mlPerMeal * userConc / kcalPerG;
+    waterPerMeal   = Math.max(mlPerMeal - gPerMeal * 0.72, 0);
+    scPerMeal      = p.sc > 0 ? gPerMeal / (p.g / p.sc) : 0;
+    scR            = p.sc > 0 ? Math.round(scPerMeal * 2) / 2 : 0;
+    gR             = scR > 0 && p.sc > 0 ? scR * (p.g / p.sc) : gPerMeal;
+    waterR         = Math.max(mlPerMeal - gR * 0.72, 0);
+  }
+
+  // Format display date
+  const dateStr = printDate ? new Date(printDate).toLocaleDateString('th-TH',{year:'numeric',month:'long',day:'numeric'}) : new Date().toLocaleDateString('th-TH',{year:'numeric',month:'long',day:'numeric'});
+
+  // Build step HTML (powder vs liquid)
+  let stepsHtml = '';
+  if(isPwd){
+    const spoonLine = p.sc > 0
+      ? `<div class="ps-row"><span class="ps-num">1</span><div class="ps-txt">ตักผง <strong>${f(scR,1)} ช้อนตวง</strong> <span class="ps-sub">(≈ ${f(gR,0)} กรัม)</span><div class="ps-tip">ใช้ช้อนตวงที่ให้มาในกระปุก เกลี่ยผงให้เรียบเสมอขอบช้อน ไม่อัดแน่น</div></div></div>` 
+      : `<div class="ps-row"><span class="ps-num">1</span><div class="ps-txt">ชั่งผง <strong>${f(gPerMeal,1)} กรัม</strong><div class="ps-tip">ใช้ตาชั่งดิจิทัลเพื่อความแม่นยำ</div></div></div>`;
+    stepsHtml = `
+      ${spoonLine}
+      <div class="ps-row"><span class="ps-num">2</span><div class="ps-txt">เตรียมน้ำสะอาด <strong>${f(waterPerMeal,0)} มล.</strong> <span class="ps-sub">(อุณหภูมิห้อง)</span><div class="ps-tip">ใช้น้ำต้มสุกที่เย็นแล้ว หรือน้ำกรองที่สะอาด</div></div></div>
+      <div class="ps-row"><span class="ps-num">3</span><div class="ps-txt">เทผงลงในแก้วหรือถ้วยชง แล้วเติมน้ำทีละน้อย<div class="ps-tip">ค่อยๆ เติมน้ำพร้อมคนไปด้วย เพื่อป้องกันผงจับตัวเป็นก้อน</div></div></div>
+      <div class="ps-row"><span class="ps-num">4</span><div class="ps-txt">คนให้ละลายสม่ำเสมอ ประมาณ 1–2 นาที จนไม่มีผงค้าง<div class="ps-tip">ใช้ช้อนคนเป็นวงกลม หรือเขย่าเบาๆ</div></div></div>
+      <div class="ps-row"><span class="ps-num">5</span><div class="ps-txt">ได้ปริมาณสุดท้าย <strong>${f(mlPerMeal,0)} มล.</strong> <span class="ps-sub">(${f(mlPerMeal/30,1)} ออนซ์)</span><div class="ps-tip">ควรให้ผู้ป่วยดื่มทันทีหลังชง ไม่ควรทิ้งไว้เกิน 1 ชั่วโมงในอุณหภูมิห้อง</div></div></div>`;
+  } else {
+    stepsHtml = `
+      <div class="ps-row"><span class="ps-num">1</span><div class="ps-txt">เขย่าขวดหรือกล่องให้เข้ากันก่อนเปิด<div class="ps-tip">ผลิตภัณฑ์ชนิดน้ำพร้อมดื่ม ไม่ต้องผสมเพิ่ม</div></div></div>
+      <div class="ps-row"><span class="ps-num">2</span><div class="ps-txt">เปิดและรินใส่แก้ว <strong>${f(mlPerMeal,0)} มล.</strong> <span class="ps-sub">(${f(mlPerMeal/30,1)} ออนซ์)</span><div class="ps-tip">วัดปริมาณด้วยแก้วตวงหากต้องการความแม่นยำ</div></div></div>
+      <div class="ps-row"><span class="ps-num">3</span><div class="ps-txt">ให้ผู้ป่วยดื่มช้าๆ ภายใน 30 นาที<div class="ps-tip">ดื่มเร็วเกินไปอาจทำให้ท้องอืด ท้องเสียได้</div></div></div>
+      <div class="ps-row"><span class="ps-num">4</span><div class="ps-txt">ปิดฝาให้สนิทและแช่เย็นหากเหลือ ใช้ให้หมดภายใน 24 ชั่วโมง<div class="ps-tip">ห้ามทิ้งไว้ในอุณหภูมิห้องนานเกิน 4 ชั่วโมง</div></div></div>`;
+  }
+
+  // Nutrition summary rows
+  const fac = isPwd ? (gPerMeal / p.g) : (mlPerMeal / 100);
+  const nu = {
+    kcal: p.kcal * fac,
+    prot: p.prot * fac,
+    cho:  p.cho  * fac,
+    fat:  p.fat  * fac,
+  };
+
+  const mealTimes = ['เช้า','กลางวัน','เย็น','ก่อนนอน','สาย','บ่าย','ดึก','10.00 น.','14.00 น.','18.00 น.','22.00 น.'];
+  let scheduleRows = '';
+  for(let i=0;i<meals;i++){
+    scheduleRows += `<tr><td>${mealTimes[i]||'มื้อที่ '+(i+1)}</td><td>${f(mlPerMeal,0)} มล.</td><td>${isPwd?(p.sc>0?f(scR,1)+' ช้อน':'—'):'พร้อมดื่ม'}</td><td>${isPwd?f(waterPerMeal,0)+' มล.':'—'}</td></tr>`;
+  }
+
+  const printWin = window.open('','_blank','width=794,height=1123');
+  printWin.document.write(`<!DOCTYPE html>
+<html lang="th"><head>
+<meta charset="UTF-8">
+<title>ใบสั่งอาหาร – ${patName||'ผู้ป่วย'}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Sarabun',sans-serif;font-size:13px;color:#1a2332;background:#fff;padding:0}
+.page{width:210mm;min-height:297mm;padding:14mm 16mm 12mm;margin:0 auto;background:#fff}
+
+/* HEADER */
+.hdr{display:flex;align-items:center;justify-content:space-between;border-bottom:3px solid #0f4c75;padding-bottom:10px;margin-bottom:12px}
+.hdr-left{display:flex;align-items:center;gap:12px}
+.logo-circle{width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,#0f4c75,#1b6ca8);display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0}
+.hdr-title{font-size:18px;font-weight:700;color:#0f4c75;line-height:1.2}
+.hdr-sub{font-size:11px;color:#5a6a7e;margin-top:2px}
+.hdr-right{text-align:right;font-size:11px;color:#5a6a7e;line-height:1.7}
+.hdr-right strong{color:#0f4c75;font-size:12px}
+
+/* PATIENT INFO */
+.patient-box{background:#f0f7ff;border:1.5px solid #b3d9f7;border-radius:10px;padding:10px 14px;margin-bottom:12px}
+.patient-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px 20px}
+.pt-item label{font-size:10px;color:#5a6a7e;font-weight:600;text-transform:uppercase;letter-spacing:.05em}
+.pt-item .pt-val{font-size:13px;font-weight:600;color:#0f4c75;border-bottom:1px solid #90caf9;min-height:20px;padding-bottom:1px;margin-top:1px}
+
+/* PRODUCT BANNER */
+.prod-banner{display:flex;align-items:center;gap:12px;background:linear-gradient(135deg,#0f4c75,#1b6ca8);border-radius:10px;padding:10px 14px;margin-bottom:12px;color:#fff}
+.prod-img{width:50px;height:50px;border-radius:8px;object-fit:contain;background:#fff;padding:3px;flex-shrink:0}
+.prod-img-placeholder{width:50px;height:50px;border-radius:8px;background:rgba(255,255,255,0.15);display:flex;align-items:center;justify-content:center;font-size:24px;flex-shrink:0}
+.prod-info{flex:1}
+.prod-name{font-size:15px;font-weight:700}
+.prod-sub{font-size:11px;color:rgba(255,255,255,0.8);margin-top:2px}
+.prod-badges{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+.badge{padding:3px 8px;border-radius:20px;font-size:10px;font-weight:700;background:rgba(255,255,255,0.2);color:#fff;border:1px solid rgba(255,255,255,0.35)}
+.badge.accent{background:rgba(0,180,216,0.35);border-color:#00b4d8}
+
+/* SECTIONS */
+.section-title{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#0f4c75;margin-bottom:8px;display:flex;align-items:center;gap:6px}
+.section-title::after{content:'';flex:1;height:1px;background:#dde4ed}
+
+/* STEPS */
+.steps-wrap{margin-bottom:12px}
+.ps-row{display:flex;gap:10px;margin-bottom:8px;align-items:flex-start}
+.ps-num{width:24px;height:24px;border-radius:50%;background:#0f4c75;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px}
+.ps-txt{flex:1;font-size:13px;color:#1a2332;line-height:1.5}
+.ps-txt strong{color:#0f4c75;font-size:14px}
+.ps-sub{font-size:11px;color:#5a6a7e}
+.ps-tip{font-size:11px;color:#5a6a7e;margin-top:2px;padding:4px 8px;background:#f8fafc;border-left:3px solid #00b4d8;border-radius:0 4px 4px 0;line-height:1.5}
+
+/* SCHEDULE TABLE */
+.sched-wrap{margin-bottom:12px}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{background:#0f4c75;color:#fff;padding:7px 10px;text-align:left;font-size:11px;font-weight:600}
+td{padding:6px 10px;border-bottom:1px solid #edf2f7;color:#1a2332}
+tr:nth-child(even) td{background:#f8fafc}
+tr:last-child td{border-bottom:none}
+
+/* NUTRITION */
+.nu-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.nu-card{border:1.5px solid #dde4ed;border-radius:8px;padding:8px 10px;text-align:center}
+.nu-label{font-size:10px;color:#5a6a7e;margin-bottom:3px}
+.nu-val{font-size:16px;font-weight:700;color:#0f4c75}
+.nu-unit{font-size:10px;color:#8fa0b3}
+
+/* NOTES */
+.notes-box{background:#fffbf0;border:1.5px solid #ffc107;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:12px;line-height:1.8;color:#5a4200}
+.notes-box .nt{font-weight:700;color:#e07b39;margin-right:4px}
+
+/* FOOTER */
+.footer{border-top:1.5px solid #dde4ed;padding-top:8px;display:flex;justify-content:space-between;align-items:flex-end;font-size:10px;color:#8fa0b3}
+.sig-box{border-top:1px solid #8fa0b3;width:130px;text-align:center;padding-top:4px;font-size:11px;color:#5a6a7e}
+.warning-strip{background:#fdecea;border:1px solid #ef9a9a;border-radius:6px;padding:6px 10px;font-size:11px;color:#b71c1c;margin-bottom:10px;line-height:1.6}
+
+@media print{
+  body{margin:0;padding:0}
+  .page{padding:10mm 14mm;box-shadow:none}
+  @page{size:A4;margin:0}
+}
+</style>
+</head><body>
+<div class="page">
+  <!-- HEADER -->
+  <div class="hdr">
+    <div class="hdr-left">
+      <div class="logo-circle">🥗</div>
+      <div>
+        <div class="hdr-title">ใบสั่งอาหารทางการแพทย์</div>
+        <div class="hdr-sub">Medical Nutrition Order</div>
+      </div>
+    </div>
+    <div class="hdr-right">
+      <div><strong>วันที่:</strong> ${dateStr}</div>
+      ${docName?`<div><strong>แพทย์/นักโภชนาการ:</strong> ${docName}</div>`:''}
+    </div>
+  </div>
+
+  <!-- PATIENT INFO -->
+  <div class="patient-box">
+    <div class="patient-grid">
+      <div class="pt-item"><label>ชื่อ-นามสกุล</label><div class="pt-val">${patName||'—'}</div></div>
+      <div class="pt-item"><label>HN / เลขที่ผู้ป่วย</label><div class="pt-val">${patHN||'—'}</div></div>
+      <div class="pt-item"><label>Ward / แผนก</label><div class="pt-val">${patWard||'—'}</div></div>
+    </div>
+  </div>
+
+  <!-- PRODUCT BANNER -->
+  <div class="prod-banner">
+    ${p.img?`<img class="prod-img" src="${p.img}" alt="${p.n}">`:`<div class="prod-img-placeholder">🧪</div>`}
+    <div class="prod-info">
+      <div class="prod-name">${p.n}</div>
+      <div class="prod-sub">${isPwd?'ผงชง':'ชนิดน้ำ/พร้อมดื่ม'} · ${isPwd?'ใช้ช้อนที่ให้มาในกระปุก':'เปิดดื่มได้เลย'}</div>
+      <div class="prod-badges">
+        <div class="badge accent">🔥 ${f(nu.kcal,0)} kcal/มื้อ</div>
+        <div class="badge">💪 โปรตีน ${f(nu.prot,1)} g/มื้อ</div>
+        <div class="badge">${meals} มื้อ/วัน · ${f(mlPerDay,0)} มล./วัน</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- STEPS -->
+  <div class="steps-wrap">
+    <div class="section-title">📋 วิธีการเตรียมอาหาร (ต่อ 1 มื้อ)</div>
+    ${stepsHtml}
+  </div>
+
+  <!-- SCHEDULE -->
+  <div class="sched-wrap">
+    <div class="section-title">🕐 ตารางการให้อาหารต่อวัน</div>
+    <table>
+      <thead><tr><th>มื้อ</th><th>ปริมาณ</th><th>${isPwd?'จำนวนช้อน':'ชนิด'}</th><th>${isPwd?'น้ำที่เติม':'หมายเหตุ'}</th></tr></thead>
+      <tbody>${scheduleRows}</tbody>
+    </table>
+  </div>
+
+  <!-- NUTRITION -->
+  <div class="section-title">🧬 คุณค่าทางโภชนาการ (ต่อมื้อ)</div>
+  <div class="nu-grid">
+    <div class="nu-card"><div class="nu-label">พลังงาน</div><div class="nu-val">${f(nu.kcal,0)}</div><div class="nu-unit">kcal</div></div>
+    <div class="nu-card"><div class="nu-label">โปรตีน</div><div class="nu-val">${f(nu.prot,1)}</div><div class="nu-unit">กรัม</div></div>
+    <div class="nu-card"><div class="nu-label">คาร์โบไฮเดรต</div><div class="nu-val">${f(nu.cho,1)}</div><div class="nu-unit">กรัม</div></div>
+    <div class="nu-card"><div class="nu-label">ไขมัน</div><div class="nu-val">${f(nu.fat,1)}</div><div class="nu-unit">กรัม</div></div>
+  </div>
+
+  <!-- NOTES -->
+  <div class="warning-strip">⚠️ ข้อควรระวัง: ควรให้อาหารช้าๆ | สังเกตอาการท้องอืด คลื่นไส้ | หากมีอาการผิดปกติให้หยุดและแจ้งพยาบาล/แพทย์</div>
+  ${extraNote?`<div class="notes-box"><span class="nt">📝 หมายเหตุพิเศษ:</span>${extraNote}</div>`:''}
+
+  <!-- FOOTER -->
+  <div class="footer">
+    <div>
+      <div>*ข้อมูลจากฉลากผลิตภัณฑ์จริง | คำนวณโดย Medical Nutrition Calculator</div>
+      <div>ควรปรับตามสภาพคลินิกและคำแนะนำของแพทย์ผู้ดูแล</div>
+    </div>
+    <div style="text-align:right">
+      <div class="sig-box">ลงชื่อแพทย์ / นักโภชนาการ</div>
+    </div>
+  </div>
+</div>
+<script>window.onload=function(){window.print();}<\/script>
+</body></html>`);
+  printWin.document.close();
+  closePrintModal();
+}
 </script>
+
+<!-- ============ PRINT MODAL ============ -->
+<div class="modal-overlay" id="print-modal">
+  <div class="modal" style="max-width:420px">
+    <div class="modal-head">
+      <span class="modal-title">🖨️ พิมพ์ใบสั่งอาหาร</span>
+      <button class="modal-close" onclick="closePrintModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:12px;color:var(--text2);margin-bottom:14px">กรอกข้อมูลผู้ป่วย (ไม่บังคับ) เพื่อพิมพ์ใบสั่งอาหาร A4 สำหรับนำกลับบ้าน</p>
+      <div class="form-group">
+        <label>ชื่อ-นามสกุลผู้ป่วย</label>
+        <input type="text" id="pm-name" placeholder="เช่น นายสมชาย ใจดี">
+      </div>
+      <div class="form-row-2">
+        <div class="form-group">
+          <label>HN / เลขที่ผู้ป่วย</label>
+          <input type="text" id="pm-hn" placeholder="เช่น 1234567">
+        </div>
+        <div class="form-group">
+          <label>Ward / แผนก</label>
+          <input type="text" id="pm-ward" placeholder="เช่น หอผู้ป่วยใน 3">
+        </div>
+      </div>
+      <div class="form-group">
+        <label>แพทย์ / นักโภชนาการ</label>
+        <input type="text" id="pm-doctor" placeholder="เช่น นพ.สมศักดิ์ แพทย์ดี">
+      </div>
+      <div class="form-group">
+        <label>วันที่</label>
+        <input type="date" id="pm-date">
+      </div>
+      <div class="form-group">
+        <label>หมายเหตุพิเศษ (ถ้ามี)</label>
+        <textarea id="pm-note" placeholder="เช่น แพ้นมวัว, ระวังอาหารสำลัก, ควรให้ทางสายยาง NGT..."></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closePrintModal()">ยกเลิก</button>
+      <button class="btn btn-primary" onclick="doPrint()">🖨️ พิมพ์ / บันทึก PDF</button>
+    </div>
+  </div>
+</div>
 
 
 </body></html>
